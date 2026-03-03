@@ -1,4 +1,5 @@
 import { promiseTimeout, until } from '@vueuse/core'
+import { remoteConfig } from '@/config/remoteConfig'
 import axios from 'axios'
 import { get } from 'es-toolkit/compat'
 import { trimEnd } from 'es-toolkit'
@@ -365,22 +366,44 @@ export class ComfyApi extends EventTarget {
   constructor() {
     super()
     this.user = ''
-    this.api_host = location.host
-    this.api_base = isCloud
-      ? ''
-      : location.pathname.split('/').slice(0, -1).join('/')
+    
+    // Remote mode: use configured gateway URL
+    if (remoteConfig.isRemote) {
+      const url = new URL(remoteConfig.apiBaseUrl)
+      this.api_host = url.host
+      this.api_base = url.pathname.replace(/\/$/, '')
+    } else {
+      this.api_host = location.host
+      this.api_base = isCloud
+        ? ''
+        : location.pathname.split('/').slice(0, -1).join('/')
+    }
+    
     this.initialClientId = sessionStorage.getItem('clientId')
   }
 
   internalURL(route: string): string {
+    if (remoteConfig.isRemote) {
+      const url = new URL(remoteConfig.apiBaseUrl)
+      return `${url.protocol}//${this.api_host}${this.api_base}/internal${route}`
+    }
     return this.api_base + '/internal' + route
   }
 
   apiURL(route: string): string {
+    if (remoteConfig.isRemote) {
+      // In remote mode, build full URL with protocol
+      const url = new URL(remoteConfig.apiBaseUrl)
+      return `${url.protocol}//${this.api_host}${this.api_base}/api${route}`
+    }
     return this.api_base + '/api' + route
   }
 
   fileURL(route: string): string {
+    if (remoteConfig.isRemote) {
+      const url = new URL(remoteConfig.apiBaseUrl)
+      return `${url.protocol}//${this.api_host}${this.api_base}${route}`
+    }
     return this.api_base + route
   }
 
@@ -571,8 +594,14 @@ export class ComfyApi extends EventTarget {
       }
     }
 
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const baseUrl = `${protocol}://${this.api_host}${this.api_base}/ws`
+    // Remote mode: use configured WebSocket URL
+    let baseUrl: string
+    if (remoteConfig.isRemote && remoteConfig.wsBaseUrl) {
+      baseUrl = remoteConfig.wsBaseUrl
+    } else {
+      const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
+      baseUrl = `${protocol}://${this.api_host}${this.api_base}/ws`
+    }
     const query = params.toString()
     const wsUrl = query ? `${baseUrl}?${query}` : baseUrl
 
